@@ -1,325 +1,167 @@
 # ShopMesh
 
-ShopMesh is a production-style microservices e-commerce backend built with FastAPI, PostgreSQL, Redis, RabbitMQ, Prometheus, and Grafana.
+> A nine-service e-commerce backend that demonstrates how a complete commerce flow is split, secured, observed, and run locally.
 
-The project focuses on clear domain separation, API gateway routing, authentication, service-to-service communication, observability, and a real end-to-end commerce flow.
+ShopMesh is a production-style FastAPI microservices system for identity, catalog, cart, order, payment, inventory, and notifications. An API gateway provides one client-facing surface, while Docker Compose supplies the data stores, messaging infrastructure, reverse proxy, and observability stack.
 
-## Features
+The repository goes beyond isolated CRUD examples: it includes a reproducible smoke script that exercises the application from registration and login through cart, order, payment intent, inventory, and notification APIs.
 
-- API Gateway for centralized routing
-- JWT authentication with access and refresh tokens
-- User profile service
-- Product catalog service
-- Cart management
-- Order creation
-- Payment intent flow
-- Inventory service
-- Notification service
-- PostgreSQL persistence
-- Redis integration
-- RabbitMQ integration
-- Prometheus metrics
-- Grafana dashboards
-- Docker Compose local environment
-- End-to-end smoke-tested flow
+## Commerce flow
 
-## Services
+```text
+Register -> Login -> Browse catalog -> Add to cart -> Create order
+                                                       |
+                                                       v
+                          Payment intent <- Inventory check -> Notification
+```
 
-- `gateway`
-- `auth-service`
-- `user-service`
-- `catalog-service`
-- `cart-service`
-- `order-service`
-- `payment-service`
-- `inventory-service`
-- `notification-service`
+Run [`scripts/smoke_test.py`](scripts/smoke_test.py) against the local stack to exercise this flow through the gateway.
 
-## Architecture Overview
-
-ShopMesh is organized as a set of domain-focused microservices behind a single API gateway.
+## Architecture
 
 ```text
 Client
-  -> Nginx
-  -> Gateway
-      -> Auth Service
-      -> User Service
-      -> Catalog Service
-      -> Cart Service
-      -> Order Service
-      -> Payment Service
-      -> Inventory Service
-      -> Notification Service
+  |
+  v
+Nginx :8080
+  |
+  v
+API Gateway :8000
+  |
+  +--> Auth :8001
+  +--> User :8002
+  +--> Catalog :8003
+  +--> Cart :8004
+  +--> Order :8005
+  +--> Payment :8006
+  +--> Inventory :8007
+  +--> Notification :8008
 
-Services
-  -> PostgreSQL
-  -> Redis
-  -> RabbitMQ
-
-Prometheus
-  -> scrapes service metrics
-
-Grafana
-  -> visualizes metrics and dashboards
-```
-## Tech Stack
-
-### Backend
-
-- FastAPI
-- SQLAlchemy
-- Pydantic
-- Uvicorn
-
-### Infrastructure
-
-- PostgreSQL
-- Redis
-- RabbitMQ
-- Docker Compose
-- Nginx
-
-### Observability
-
-- Prometheus
-- Grafana
-- prometheus-fastapi-instrumentator
-
-## Implemented Flow
-
-The project includes a working end-to-end commerce flow:
-
-1. User registration
-2. User login
-3. Refresh token flow
-4. Fetch current user profile
-5. List products
-6. Add product to cart
-7. Create order
-8. Create payment intent
-9. Fetch inventory
-10. Create notification
-
-## Verified Smoke Test
-
-The full flow has been executed successfully against the running stack.
-
-Example result:
-
-```json
-{
-  "user_email": "smoke+example@example.com",
-  "product_id": 3,
-  "order_id": 5,
-  "payment_id": 5,
-  "notification_id": 1
-}
+Domain services --> PostgreSQL
+Infrastructure --> Redis + RabbitMQ
+Metrics --------> Prometheus --> Grafana
 ```
 
-## Quick Start
+The gateway validates identity and proxies domain requests. Each service owns its API, models, repository/service layer, configuration, tests, and — for persisted domains — Alembic migration history.
 
-### 1. Copy the environment file
+## Services
 
-Windows CMD:
+| Service | Responsibility |
+| --- | --- |
+| `gateway` | Central routing, request IDs, authentication boundary, and aggregated service status |
+| `auth-service` | Registration, login, access tokens, and refresh tokens |
+| `user-service` | User profile persistence and retrieval |
+| `catalog-service` | Categories and searchable/filterable products |
+| `cart-service` | User cart and item lifecycle |
+| `order-service` | Order creation, listing, status updates, and cancellation |
+| `payment-service` | Payment-intent records and payment status flow |
+| `inventory-service` | Inventory lookup, reservation, and release |
+| `notification-service` | Notification creation and retrieval |
 
-```cmd
-copy .env.example .env
+## What is implemented
+
+- JWT access and refresh token flow
+- Protected gateway routes and role-aware service dependencies
+- Domain-separated FastAPI applications
+- SQLAlchemy persistence and per-service Alembic version tables
+- PostgreSQL, Redis, and RabbitMQ in the local stack
+- Nginx reverse proxy
+- Health endpoints for every service and aggregated gateway status
+- Prometheus instrumentation and a provisioned Grafana data source
+- Service-level tests plus an end-to-end smoke script
+- Dockerfiles and one-command Docker Compose environment
+
+## Quick start
+
+Requirements: Docker, Docker Compose, and Python 3 for the smoke script.
+
+```bash
+cp .env.example .env
+docker compose up --build -d
+docker compose ps
+python scripts/smoke_test.py
 ```
 
-PowerShell:
+On Windows PowerShell, create the environment file with:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Linux or macOS:
+Stop the stack with `docker compose down`. Add `-v` only when you also want to remove the local volumes.
+
+## Local endpoints
+
+| Component | URL |
+| --- | --- |
+| Nginx entrypoint | [http://localhost:8080](http://localhost:8080) |
+| API Gateway docs | [http://localhost:8000/docs](http://localhost:8000/docs) |
+| Aggregated status | [http://localhost:8000/api/status](http://localhost:8000/api/status) |
+| Auth / User / Catalog / Cart docs | `http://localhost:8001/docs` through `:8004/docs` |
+| Order / Payment / Inventory / Notification docs | `http://localhost:8005/docs` through `:8008/docs` |
+| Prometheus | [http://localhost:9090](http://localhost:9090) |
+| Grafana | [http://localhost:3000](http://localhost:3000) |
+| RabbitMQ management | [http://localhost:15672](http://localhost:15672) |
+
+## Database migrations
+
+Persisted domain services keep separate Alembic migration environments and version tables even though the local stack currently shares one PostgreSQL instance.
 
 ```bash
-cp .env.example .env
-```
-
-### 2. Start the stack
-
-```bash
-docker compose up --build -d
-```
-
-### 3. Check the running services
-
-```bash
-docker compose ps
-```
-
-### 4. Run the smoke test
-
-```bash
-python scripts/smoke_test.py
-```
-
-## Database Migrations
-
-Each main domain service has its own Alembic migration environment and version table.
-
-Services with migrations:
-
-- `user-service`
-- `catalog-service`
-- `cart-service`
-- `order-service`
-- `payment-service`
-- `inventory-service`
-- `notification-service`
-
-Because several services currently share one PostgreSQL database, every service uses a separate Alembic version table.
-
-Examples:
-
-```text
-alembic_version_user_service
-alembic_version_catalog_service
-alembic_version_cart_service
-alembic_version_order_service
-alembic_version_payment_service
-alembic_version_inventory_service
-alembic_version_notification_service
-```
-
-Run migrations for a service:
-
-```bash
-cd services/<service-name>
+cd services/catalog-service
 python -m alembic upgrade head
-```
-
-Example:
-
-```bash
-cd services/user-service
-python -m alembic upgrade head
-```
-
-Check the current revision:
-
-```bash
 python -m alembic current
 ```
 
-Mark an existing schema as migrated:
+The same pattern applies to user, cart, order, payment, inventory, and notification services.
 
-```bash
-python -m alembic stamp head
-```
-
-## Local Endpoints
-
-| Component | URL |
-|---|---|
-| API Gateway | `http://localhost:8000/docs` |
-| Nginx | `http://localhost:8080` |
-| Auth Service | `http://localhost:8001/docs` |
-| User Service | `http://localhost:8002/docs` |
-| Catalog Service | `http://localhost:8003/docs` |
-| Cart Service | `http://localhost:8004/docs` |
-| Order Service | `http://localhost:8005/docs` |
-| Payment Service | `http://localhost:8006/docs` |
-| Inventory Service | `http://localhost:8007/docs` |
-| Notification Service | `http://localhost:8008/docs` |
-| Prometheus | `http://localhost:9090` |
-| Grafana | `http://localhost:3000` |
-| RabbitMQ Management | `http://localhost:15672` |
-
-## Observability
-
-The project includes:
-
-- Prometheus metrics scraping
-- Grafana dashboards
-- service-level `/metrics` endpoints
-- health endpoints for all services
-- an aggregated gateway status endpoint
-
-Useful endpoints:
+## Repository map
 
 ```text
-http://localhost:8000/health
-http://localhost:8000/api/status
+services/                  # nine independently runnable FastAPI services
+shared/python/             # shared auth, database, events, logging, and health helpers
+deploy/
+├── docker/                # service images
+├── nginx/                 # reverse proxy configuration
+├── prometheus/            # scrape configuration
+└── grafana/               # provisioned data source
+scripts/
+├── smoke_test.py          # gateway-level commerce workflow
+├── bootstrap.sh
+└── run-dev.sh
+docs/                      # architecture, contracts, events, ERD, and roadmap
+docker-compose.yml         # complete local environment
 ```
 
-## Example Workflow
+## Tests
 
-A typical local workflow is:
-
-1. Register a user through the gateway
-2. Log in and receive access and refresh tokens
-3. Fetch available products
-4. Add an item to the cart
-5. Create an order
-6. Create a payment intent
-7. Fetch inventory records
-8. Create a notification
-9. Observe metrics in Prometheus and Grafana
-
-## Useful Commands
+Individual services include focused tests under `services/*/tests`. Run a service suite from that service directory after installing its development dependencies:
 
 ```bash
-docker compose up --build -d
-docker compose down -v
-docker compose ps
-docker compose logs -f
+cd services/cart-service
+pytest
+```
+
+Use the smoke script for the cross-service workflow:
+
+```bash
 python scripts/smoke_test.py
 ```
 
-## Current State
+## Engineering highlights
 
-The project is actively developed and has a working local end-to-end flow.
+- Clear domain boundaries behind a single gateway contract
+- Authentication propagated across protected service calls
+- Database migrations isolated by service
+- Health, metrics, and dashboards included in the development stack
+- Both focused service tests and a reproducible cross-service scenario
+- Architecture and API contracts documented under [`docs/`](docs/)
 
-### Implemented
+## Current boundaries
 
-- microservices structure
-- API gateway routing
-- JWT authentication
-- user profile flow
-- product catalog flow
-- cart flow
-- order flow
-- payment flow
-- inventory flow
-- notification flow
-- Docker-based local environment
-- Prometheus and Grafana monitoring
-- smoke-tested end-to-end scenario
-- Alembic migrations for main services
+ShopMesh is designed for local development and portfolio demonstration. Several services share one PostgreSQL instance, payment intents are an internal application flow rather than a live payment-provider integration, and stronger idempotency, retries, event-driven orchestration, distributed tracing, contract testing, and deployment manifests remain planned work.
 
-### Planned Improvements
+## Author
 
-- stronger integration and contract tests
-- improved event-driven workflows
-- standardized error handling
-- retry and idempotency patterns
-- distributed tracing
-- production deployment manifests
+Built by [Raian Bagautdinov](https://github.com/raianbagautdinov95) as a system-design and Python backend portfolio project.
 
-## Why This Project Matters
-
-This project demonstrates more than isolated CRUD endpoints. It shows:
-
-- domain-based microservice decomposition
-- authentication and protected APIs
-- gateway-based routing
-- database and infrastructure integration
-- health checks and observability
-- debugging of a distributed local stack
-- a complete backend commerce workflow
-
-## Notes
-
-The stack is intended for local development and portfolio demonstration.
-
-Some services were initially bootstrapped with lightweight schema creation and are being standardized around Alembic migrations.
-
-Inventory is seeded with demonstration data.
-
-## License
-
-This project is currently provided for portfolio and educational purposes.
